@@ -1,0 +1,419 @@
+-- Andepzai Hub — Full-featured single-file script (template)
+-- Author: assistant template
+-- WARNING: Using game scripts may violate game ToS. Use at your own risk.
+
+-- =========================
+-- Config
+-- =========================
+local Settings = {
+    ToggleUIKey = Enum.KeyCode.Insert,
+    AutoFarm = false,
+    AutoCollect = false,
+    AutoQuest = false,
+    AutoHuntBoss = false,
+    WalkSpeed = 16,
+    JumpPower = 50,
+    ESPEnabled = false,
+    ServerHopEnabled = false,
+    TargetEnemyName = "Enemy", -- adjust per game
+    FarmRange = 60,
+    Delay = 0.6, -- loop delay
+}
+
+-- =========================
+-- Utility / Shortcuts
+-- =========================
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+
+-- Safety helper (try/catch)
+local function safeCall(fn, ...)
+    local ok, res = pcall(fn, ...)
+    if not ok then
+        -- print("safeCall error:", res)
+    end
+    return ok, res
+end
+
+-- =========================
+-- Simple UI (Minimal)
+-- =========================
+-- Minimal lightweight UI: toggles, buttons. Replace with your favorite UI lib if desired.
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AndepzaiHub_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "Main"
+MainFrame.Size = UDim2.new(0, 380, 0, 420)
+MainFrame.Position = UDim2.new(0, 20, 0.3, -210)
+MainFrame.BackgroundTransparency = 0.15
+MainFrame.BackgroundColor3 = Color3.fromRGB(20,20,20)
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = ScreenGui
+MainFrame.Visible = true
+
+local Title = Instance.new("TextLabel")
+Title.Parent = MainFrame
+Title.Size = UDim2.new(1,0,0,36)
+Title.Position = UDim2.new(0,0,0,0)
+Title.BackgroundTransparency = 1
+Title.Text = "Andepzai Hub - Full"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.Font = Enum.Font.SourceSansBold
+Title.TextSize = 18
+
+local function makeToggle(y, label, setter, getter)
+    local tLabel = Instance.new("TextLabel", MainFrame)
+    tLabel.Size = UDim2.new(0.6, -10, 0, 28)
+    tLabel.Position = UDim2.new(0, 12, 0, y)
+    tLabel.BackgroundTransparency = 1
+    tLabel.Text = label
+    tLabel.TextColor3 = Color3.new(1,1,1)
+    tLabel.Font = Enum.Font.SourceSans
+    tLabel.TextSize = 14
+    tLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    local btn = Instance.new("TextButton", MainFrame)
+    btn.Size = UDim2.new(0.35, -12, 0, 28)
+    btn.Position = UDim2.new(0.62, 0, 0, y)
+    btn.Text = getter() and "ON" or "OFF"
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 14
+    btn.BorderSizePixel = 0
+    btn.BackgroundColor3 = getter() and Color3.fromRGB(50,180,50) or Color3.fromRGB(200,50,50)
+    btn.MouseButton1Click:Connect(function()
+        setter(not getter())
+        btn.Text = getter() and "ON" or "OFF"
+        btn.BackgroundColor3 = getter() and Color3.fromRGB(50,180,50) or Color3.fromRGB(200,50,50)
+    end)
+end
+
+-- Create toggles
+makeToggle(50, "Auto Farm", function(v) Settings.AutoFarm = v end, function() return Settings.AutoFarm end)
+makeToggle(90, "Auto Collect", function(v) Settings.AutoCollect = v end, function() return Settings.AutoCollect end)
+makeToggle(130, "Auto Quest", function(v) Settings.AutoQuest = v end, function() return Settings.AutoQuest end)
+makeToggle(170, "Auto Boss Hunt", function(v) Settings.AutoHuntBoss = v end, function() return Settings.AutoHuntBoss end)
+makeToggle(210, "ESP", function(v) Settings.ESPEnabled = v end, function() return Settings.ESPEnabled end)
+makeToggle(250, "Server Hop", function(v) Settings.ServerHopEnabled = v end, function() return Settings.ServerHopEnabled end)
+
+-- Speed & Jump sliders (simple buttons inc/dec)
+local function makeNumberControl(y, label, getter, setter, step, minv, maxv)
+    local tLabel = Instance.new("TextLabel", MainFrame)
+    tLabel.Size = UDim2.new(0.4, -10, 0, 22)
+    tLabel.Position = UDim2.new(0,12,0,y)
+    tLabel.BackgroundTransparency = 1
+    tLabel.Text = label .. ": " .. tostring(getter())
+    tLabel.TextColor3 = Color3.new(1,1,1)
+    tLabel.Font = Enum.Font.SourceSans
+    tLabel.TextSize = 13
+    tLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    local dec = Instance.new("TextButton", MainFrame)
+    dec.Size = UDim2.new(0.2, -12, 0, 22)
+    dec.Position = UDim2.new(0.42, 0, 0, y)
+    dec.Text = "-"
+    dec.Font = Enum.Font.SourceSansBold
+    dec.TextSize = 16
+    dec.MouseButton1Click:Connect(function()
+        local nv = math.max(minv, getter()-step)
+        setter(nv)
+        tLabel.Text = label .. ": " .. tostring(getter())
+    end)
+
+    local inc = Instance.new("TextButton", MainFrame)
+    inc.Size = UDim2.new(0.2, -12, 0, 22)
+    inc.Position = UDim2.new(0.62, 0, 0, y)
+    inc.Text = "+"
+    inc.Font = Enum.Font.SourceSansBold
+    inc.TextSize = 16
+    inc.MouseButton1Click:Connect(function()
+        local nv = math.min(maxv, getter()+step)
+        setter(nv)
+        tLabel.Text = label .. ": " .. tostring(getter())
+    end)
+end
+
+makeNumberControl(290, "WalkSpeed", function() return Settings.WalkSpeed end, function(v) Settings.WalkSpeed = v; if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then LocalPlayer.Character.Humanoid.WalkSpeed = v end end, 2, 8, 100)
+makeNumberControl(320, "JumpPower", function() return Settings.JumpPower end, function(v) Settings.JumpPower = v; if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then LocalPlayer.Character.Humanoid.JumpPower = v end end, 5, 0, 200)
+
+-- Simple close button
+local closeBtn = Instance.new("TextButton", MainFrame)
+closeBtn.Size = UDim2.new(0, 36, 0, 24)
+closeBtn.Position = UDim2.new(1, -40, 0, 6)
+closeBtn.Text = "X"
+closeBtn.Font = Enum.Font.SourceSansBold
+closeBtn.TextSize = 14
+closeBtn.MouseButton1Click:Connect(function() MainFrame.Visible = not MainFrame.Visible end)
+
+-- Hotkey to toggle UI
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Settings.ToggleUIKey then
+        MainFrame.Visible = not MainFrame.Visible
+    end
+end)
+
+-- =========================
+-- Core features
+-- =========================
+
+-- Helper: get nearest enemy NPC by Settings.TargetEnemyName or within FarmRange
+local function getNearestEnemy()
+    local nearest = nil
+    local nearestDist = math.huge
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj:FindFirstChild("Humanoid") and obj.PrimaryPart then
+            local name = obj.Name or ""
+            if string.find(string.lower(name), string.lower(Settings.TargetEnemyName)) then
+                local dist = (obj.PrimaryPart.Position - LocalPlayer.Character.PrimaryPart.Position).Magnitude
+                if dist < nearestDist and dist <= Settings.FarmRange then
+                    nearest = obj
+                    nearestDist = dist
+                end
+            end
+        end
+    end
+    return nearest
+end
+
+-- AutoFarm loop (example: move to enemy and fire remote)
+local AutoFarmThread = nil
+local function startAutoFarm()
+    if AutoFarmThread then return end
+    AutoFarmThread = coroutine.create(function()
+        while Settings.AutoFarm do
+            local char = LocalPlayer.Character
+            if not char or not char.PrimaryPart then
+                wait(0.5)
+                continue
+            end
+            local enemy = getNearestEnemy()
+            if enemy and enemy.PrimaryPart then
+                -- teleport/move near
+                pcall(function()
+                    char:SetPrimaryPartCFrame(enemy.PrimaryPart.CFrame * CFrame.new(0, 3, 3))
+                end)
+                -- Attack: send remote event or use tool
+                -- Example: try trigger "AttackEvent" in ReplicatedStorage (change per-game)
+                local success, _ = pcall(function()
+                    local rem = ReplicatedStorage:FindFirstChild("AttackEvent") or ReplicatedStorage:FindFirstChild("RemoteAttack")
+                    if rem and rem.FireServer then
+                        rem:FireServer() -- game-specific args omitted
+                    end
+                end)
+                wait(Settings.Delay)
+            else
+                -- roam or wait
+                wait(1)
+            end
+            RunService.Heartbeat:Wait()
+        end
+        AutoFarmThread = nil
+    end)
+    coroutine.resume(AutoFarmThread)
+end
+
+local function stopAutoFarm()
+    Settings.AutoFarm = false
+    -- thread will exit by itself
+end
+
+-- AutoCollect example: find dropped items and bring to player
+local AutoCollectThread = nil
+local function startAutoCollect()
+    if AutoCollectThread then return end
+    AutoCollectThread = coroutine.create(function()
+        while Settings.AutoCollect do
+            local char = LocalPlayer.Character
+            if char and char.PrimaryPart then
+                for _, item in pairs(Workspace:GetDescendants()) do
+                    if item:IsA("BasePart") and string.find(string.lower(item.Name), "drop") or string.find(string.lower(item.Name), "fruit") then
+                        if (item.Position - char.PrimaryPart.Position).Magnitude <= 200 then
+                            pcall(function()
+                                item.CFrame = char.PrimaryPart.CFrame * CFrame.new(0, -3, 0)
+                            end)
+                            wait(0.2)
+                        end
+                    end
+                end
+            end
+            wait(1)
+            RunService.Heartbeat:Wait()
+        end
+        AutoCollectThread = nil
+    end)
+    coroutine.resume(AutoCollectThread)
+end
+
+local function stopAutoCollect()
+    Settings.AutoCollect = false
+end
+
+-- AutoQuest placeholder: automatically accept/turn-in quests using common remote names
+local AutoQuestThread = nil
+local function startAutoQuest()
+    if AutoQuestThread then return end
+    AutoQuestThread = coroutine.create(function()
+        while Settings.AutoQuest do
+            -- Example pattern: find quest NPC, fire accept remote
+            for _, obj in pairs(Workspace:GetDescendants()) do
+                if obj:IsA("Model") and string.find(string.lower(obj.Name), "quest") then
+                    pcall(function()
+                        local remote = ReplicatedStorage:FindFirstChild("QuestRemote")
+                        if remote and remote.FireServer then
+                            remote:FireServer("accept", obj.Name)
+                        end
+                    end)
+                end
+            end
+            wait(3)
+            RunService.Heartbeat:Wait()
+        end
+        AutoQuestThread = nil
+    end)
+    coroutine.resume(AutoQuestThread)
+end
+
+local function stopAutoQuest()
+    Settings.AutoQuest = false
+end
+
+-- ESP (basic nametag boxes)
+local ESPFolder = Instance.new("Folder", CoreGui)
+ESPFolder.Name = "AndepzaiESP"
+local function createESPForModel(model)
+    if not model.PrimaryPart then return end
+    if ESPFolder:FindFirstChild(model.Name) then return end
+    local bill = Instance.new("BillboardGui")
+    bill.Name = model.Name
+    bill.Size = UDim2.new(0,100,0,40)
+    bill.Adornee = model.PrimaryPart
+    bill.AlwaysOnTop = true
+    bill.Parent = ESPFolder
+    local label = Instance.new("TextLabel", bill)
+    label.Size = UDim2.new(1,0,1,0)
+    label.BackgroundTransparency = 1
+    label.Text = model.Name
+    label.TextStrokeTransparency = 0.6
+    label.TextColor3 = Color3.new(1,1,1)
+end
+
+local function clearESP()
+    for _, v in pairs(ESPFolder:GetChildren()) do
+        v:Destroy()
+    end
+end
+
+-- Server hop (simple implementation using HTTPService to fetch server list)
+local function serverHop()
+    if not Settings.ServerHopEnabled then return end
+    -- NOTE: This approach requires the game's PlaceId and access to game servers listing.
+    -- This is a generic conceptual implementation and may require executor-specific HTTP requests.
+    local placeId = game.PlaceId
+    local api = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", placeId)
+    local success, res = pcall(function()
+        return game:HttpGet(api)
+    end)
+    if success and res then
+        local ok, data = pcall(function() return HttpService:JSONDecode(res) end)
+        if ok and data and data.data then
+            for _, server in ipairs(data.data) do
+                if server.playing and server.id then
+                    -- if server.playing < server.maxPlayers then
+                    -- teleport to server (executor-dependent)
+                    -- Example (Synapse): teleport by TeleportService or broken. Many executors provide "TeleportToPlaceInstance".
+                    pcall(function()
+                        local TeleportService = game:GetService("TeleportService")
+                        TeleportService:TeleportToPlaceInstance(placeId, server.id, LocalPlayer)
+                    end)
+                    wait(3)
+                end
+            end
+        end
+    end
+end
+
+-- Simple anti-afk
+local function disableAFK()
+    local vu = game:GetService("VirtualUser")
+    game:GetService("Players").LocalPlayer.Idled:Connect(function()
+        vu:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+        wait(1)
+        vu:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+    end)
+end
+disableAFK()
+
+-- Character updated handler: maintain walkspeed / jumppower
+LocalPlayer.CharacterAdded:Connect(function(char)
+    char:WaitForChild("Humanoid").WalkSpeed = Settings.WalkSpeed
+    char:WaitForChild("Humanoid").JumpPower = Settings.JumpPower
+end)
+if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+    LocalPlayer.Character.Humanoid.WalkSpeed = Settings.WalkSpeed
+    LocalPlayer.Character.Humanoid.JumpPower = Settings.JumpPower
+end
+
+-- Main loop: manage started features
+spawn(function()
+    while true do
+        if Settings.AutoFarm then
+            startAutoFarm()
+        else
+            stopAutoFarm()
+        end
+
+        if Settings.AutoCollect then
+            startAutoCollect()
+        else
+            stopAutoCollect()
+        end
+
+        if Settings.AutoQuest then
+            startAutoQuest()
+        else
+            stopAutoQuest()
+        end
+
+        if Settings.ESPEnabled then
+            -- create simple ESP for NPCs that match target
+            for _, obj in pairs(Workspace:GetDescendants()) do
+                if obj:IsA("Model") and obj.PrimaryPart and obj:FindFirstChild("Humanoid") then
+                    if string.find(string.lower(obj.Name), string.lower(Settings.TargetEnemyName)) then
+                        pcall(function() createESPForModel(obj) end)
+                    end
+                end
+            end
+        else
+            clearESP()
+        end
+
+        if Settings.ServerHopEnabled then
+            -- server hop less frequently
+            serverHop()
+            wait(8)
+        end
+
+        wait(1)
+    end
+end)
+
+-- =========================
+-- Exposed helper functions (console)
+-- =========================
+_G.Andepzai = {}
+_G.Andepzai.Settings = Settings
+_G.Andepzai.StartAutoFarm = function() Settings.AutoFarm = true; startAutoFarm() end
+_G.Andepzai.StopAutoFarm = function() Settings.AutoFarm = false end
+_G.Andepzai.ToggleESP = function() Settings.ESPEnabled = not Settings.ESPEnabled end
+_G.Andepzai.ServerHop = serverHop
+
+print("[Andepzai] Loaded. Use ToggleUIKey to open/close UI. Be careful.")
